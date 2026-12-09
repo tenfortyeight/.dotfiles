@@ -20,12 +20,14 @@
       "Bash(git worktree add *)",
       "Bash(git worktree remove *)",
       "Bash(ls *)",
-      "Bash(pkill -f \"bun run dev\")",
-      "Bash(pkill -f 'bun run dev')",
       "Bash(sort *)",
       "Bash(wc *)",
       "mcp__claude-in-chrome__tabs_context_mcp",
       "mcp__claude_ai_Notion__notion-fetch"
+    ],
+    "deny": [
+      "Bash(killall *)",
+      "Bash(pkill *)"
     ]
   },
   "skillOverrides": {
