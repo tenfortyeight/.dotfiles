@@ -31,6 +31,8 @@ claude/*
 !claude/README.md
 !claude/settings.json
 !claude/codex-hooks.json
+!claude/agy-settings.json
+!claude/agy-hooks.json
 !claude/link.sh
 !claude/hooks/
 !claude/skills/

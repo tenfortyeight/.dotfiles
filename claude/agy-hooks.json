@@ -1,0 +1,76 @@
+{
+  "dotfiles-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse sops-guard"
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse deploy-ref-guard",
+            "timeout": 40
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse aws-profile-guard"
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse commit-hygiene"
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse stale-base-guard",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreToolUse terraform-push-reminder",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PostToolUse post-edit-validate",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.claude/hooks/agy-hook.sh\" PreInvocation",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.claude/hooks/agy-hook.sh\" Stop verifier-gate",
+        "timeout": 30
+      }
+    ],
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"$HOME/.claude/hooks/agy-hook.sh\" SessionStart git-tidy",
+        "timeout": 100
+      }
+    ]
+  }
+}

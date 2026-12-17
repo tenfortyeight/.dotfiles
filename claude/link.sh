@@ -107,7 +107,7 @@ build_settings
 for f in sops-guard deploy-ref-guard \
          aws-profile-guard commit-hygiene terraform-push-reminder \
          stale-base-guard post-edit-validate verifier-gate git-tidy test-guards \
-         file-input test-file-input; do
+         file-input test-file-input agy-hook test-agy-hook; do
   chmod +x "$HERE/hooks/$f.sh" 2>/dev/null || true
   link "hooks/$f.sh" "hooks/$f.sh"
 done
@@ -203,6 +203,118 @@ build_codex() {
   done
 }
 build_codex
+
+AGY_RULE_MAX_BYTES=24000
+
+emit_agy_rule() { # <src> <dest> [strip-local-include]
+  local src="$1" dest="$2" strip_include="${3:-0}" content bytes tmp_body
+  tmp_body="$(mktemp)"
+  if [ "$strip_include" = "1" ]; then
+    # CLAUDE.local.md is emitted as its own rule file; stripping the @-include
+    # prevents double-loading and keeps CLAUDE.md independent of local byte size.
+    sed '/^@~\/\.claude\/CLAUDE\.local\.md$/d' "$src" > "$tmp_body"
+  else
+    cp "$src" "$tmp_body"
+  fi
+  # Trim trailing blank lines left after stripping the include.
+  content="$(cat "$tmp_body")"
+  rm -f "$tmp_body"
+
+  if printf '%s\n' "$content" | head -1 | grep -qx -- '---'; then
+    if printf '%s\n' "$content" | awk 'NR==1{next} /^---$/{exit} {print}' | grep -q '^trigger:'; then
+      printf '%s\n' "$content" > "$dest"
+    else
+      {
+        printf -- '---\ntrigger: always_on\n'
+        printf '%s\n' "$content" | tail -n +2
+      } > "$dest"
+    fi
+  else
+    {
+      printf -- '---\ntrigger: always_on\n---\n\n'
+      printf '%s\n' "$content"
+    } > "$dest"
+  fi
+
+  bytes="$(wc -c < "$dest" | tr -d ' ')"
+  if [ "$bytes" -gt "$AGY_RULE_MAX_BYTES" ]; then
+    printf 'ERROR: Antigravity rule %s (from %s) is %s bytes (cap is %s)\n' \
+      "$dest" "$src" "$bytes" "$AGY_RULE_MAX_BYTES" >&2
+    return 1
+  fi
+}
+
+build_antigravity() {
+  local agy_cli="$HOME/.gemini/antigravity-cli"
+  local agy_cfg="$HOME/.gemini/config"
+  local plugin_dir="$agy_cfg/plugins/dotfiles"
+  local stage tmp f a dest
+  local settings_sources=("$HERE/agy-settings.json")
+  local hooks_sources=("$HERE/agy-hooks.json")
+
+  have jq || { warn "jq not found — cannot build Antigravity config"; return 1; }
+
+  mkdir -p "$agy_cli" "$agy_cfg/plugins"
+  [ -f "$agy_cli/settings.local.json" ] && settings_sources+=("$agy_cli/settings.local.json")
+  tmp="$(mktemp "$agy_cli/settings.json.XXXXXX")"
+  merge_json "${settings_sources[@]}" > "$tmp" || { rm -f "$tmp"; return 1; }
+  publish_tool_file "$tmp" "$agy_cli/settings.json"
+
+  stage="$(mktemp -d "$agy_cfg/plugins/.dotfiles.XXXXXX")"
+  trap 'rm -rf "${stage:-}"' RETURN
+
+  mkdir -p "$stage/rules" "$stage/agents"
+  jq -n '{
+    name: "dotfiles",
+    version: "1.0.0",
+    description: "Generated from dotfiles claude/ and ~/.claude. Edit the sources and re-run link.sh."
+  }' > "$stage/plugin.json"
+
+  emit_agy_rule "$CLAUDE_DIR/CLAUDE.md" "$stage/rules/00-claude.md" 1 || return 1
+  for f in "$CLAUDE_DIR"/rules/*.md; do
+    [ -f "$f" ] || continue
+    emit_agy_rule "$f" "$stage/rules/10-$(basename "$f")" || return 1
+  done
+  if [ -f "$CLAUDE_DIR/CLAUDE.local.md" ]; then
+    emit_agy_rule "$CLAUDE_DIR/CLAUDE.local.md" "$stage/rules/99-local.md" || return 1
+  fi
+
+  for a in nodejs-error-security-guardian nodejs-persistence-expert; do
+    dest="$stage/agents/$a.md"
+    jq -ern --rawfile agent "$HERE/agents/$a.md" '
+      $agent | capture("^---\\nname: (?<name>[^\\n]+)\\ndescription: (?<description>[^\\n]+)\\n.*?---\\n(?<body>.*)$"; "m") |
+      "---\n" +
+      "name: " + .name + "\n" +
+      "description: " + (.description|tojson) + "\n" +
+      "model: inherit\n" +
+      "subagent: true\n" +
+      "tools:\n" +
+      "  - read_file\n" +
+      "  - write_file\n" +
+      "  - edit_file\n" +
+      "  - run_command\n" +
+      "---\n" +
+      .body
+    ' > "$dest" || return 1
+  done
+
+  [ -f "$agy_cfg/agy-hooks.local.json" ] && hooks_sources+=("$agy_cfg/agy-hooks.local.json")
+  merge_json "${hooks_sources[@]}" > "$stage/hooks.json" || return 1
+
+  if have agy; then
+    agy plugin validate --strict "$stage" >/dev/null || {
+      warn "Antigravity plugin validation failed"
+      agy plugin validate --strict "$stage" >&2 || true
+      return 1
+    }
+  fi
+
+  rm -rf "$plugin_dir"
+  mv "$stage" "$plugin_dir"
+  trap - RETURN
+  ok ".gemini/config/plugins/dotfiles (built)"
+}
+build_antigravity
 
 # peon-ping is installed out of band (a Homebrew formula, but NOT declared in this
 # repo's Brewfile) and is not tracked here. The hook entries tolerate its absence,

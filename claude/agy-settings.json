@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "command(killall)",
+      "command(pkill)"
+    ]
+  }
+}

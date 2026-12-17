@@ -11,15 +11,15 @@ file retired from this repo, so a deleted hook or agent doesn't linger.
 |---|---|
 | `CLAUDE.md` | Global instructions: TDD cycle, code principles, error handling, security basics, quality gates, git workflow, "verify don't recall", how a piece of work runs, working hands-off, the lead as coordinator, sharing repos and environments with other sessions, definition of done |
 | `settings.json` | Hook wiring, generic permission allow rules, a deny on `pkill` and `killall` (they match by name or command-line substring, and one stray `pkill -f cat` once quit every app in the session; stop a process with `kill <pid>` after finding it), theme, effort level, subagent effort (`CLAUDE_CODE_SUBAGENT_EFFORT=medium` in `env`; Claude-only, Codex and opencode ignore it), transcript retention. All paths `$HOME`-relative. Merged with the machine-local overlay, see below |
-| `hooks/` | Eight enforcement hooks, `git-tidy.sh`, and `test-guards.sh` |
+| `hooks/` | Eight enforcement hooks, `git-tidy.sh`, `agy-hook.sh` (Antigravity payload adapter), and guard tests |
 | `skills/` | `go` (pre-PR chain), `scope` (kickoff interview), `verify`, `checkpoint`, `review-squad`, `pr-review`, `issue`, `create-issue`, `workflow-trace`, `release-notes` (cheerful notes on what shipped), `wwad` (web design that looks decided, not generated), `demo-video` (a narrated screencast of the real app). Skills rather than `commands/`: Claude Code treats the two alike, and a skill also loads in Codex and opencode |
 | `agents/` | Two stack-generic Node.js agents: error handling and persistence. Written to load in both Claude Code and OpenCode: `mode: subagent` is read only by OpenCode, and OpenCode ignores the Claude-style `model: sonnet` alias, so keep both lines |
 
 ## Other agent tools
 
-`~/.claude` is the master for opencode and Codex too. `link.sh` writes their
-files whether or not the tool is installed yet, so a tool installed later finds
-its config already in place:
+`~/.claude` is the master for opencode, Codex, and Antigravity (`agy`) too.
+`link.sh` writes their files whether or not the tool is installed yet, so a
+tool installed later finds its config already in place:
 
 | Path | For | What |
 |---|---|---|
@@ -27,10 +27,12 @@ its config already in place:
 | `~/.codex/hooks.json` | Codex | built from `codex-hooks.json` plus optional machine-local `hooks.local.json`; calls the shared `~/.claude/hooks` scripts |
 | `~/.codex/agents/*.toml` | Codex | built from the two Markdown agents, with their names, descriptions and instructions; model and effort inherit the session defaults |
 | `~/.config/opencode/AGENTS.md` | opencode | built, see below |
-| `~/.agents/skills/<name>` | Codex, opencode | each skill in `skills/`, linked. Codex reads user skills only from here |
+| `~/.agents/skills/<name>` | Codex, opencode, Antigravity | each skill in `skills/`, linked. Codex reads user skills only from here, and Antigravity loads them globally too |
 | `~/.config/opencode/agents` | opencode | link to `~/.claude/agents` |
+| `~/.gemini/antigravity-cli/settings.json` | Antigravity | built from `agy-settings.json` plus optional machine-local `settings.local.json` |
+| `~/.gemini/config/plugins/dotfiles/` | Antigravity | generated plugin with separate `always_on` rules, `agents/*.md` with explicit `tools`, and `hooks.json` calling `agy-hook.sh` |
 
-Neither tool follows `@` imports or reads a rules dir, so `link.sh` **builds**
+Neither Codex nor opencode follows `@` imports or reads a rules dir, so `link.sh` **builds**
 both `AGENTS.md` files: `CLAUDE.md`, then `~/.claude/rules/*.md`, then
 `CLAUDE.local.md`. Like `settings.json`, re-run `link.sh` after editing any of
 them. Without its own file opencode would fall back to `~/.claude/CLAUDE.md`
@@ -74,6 +76,47 @@ relative paths against the hook payload's `cwd`. SOPS protection checks every
 existing affected file, and validation checks every remaining affected file.
 The Stop gate uses `stop_hook_active` to avoid repeated continuations, and
 SessionStart runs `git-tidy` with a bounded timeout.
+
+### Antigravity (`agy`)
+
+`link.sh` generates two pieces for Antigravity without touching Claude, Codex,
+or opencode outputs:
+
+- **CLI settings (`~/.gemini/antigravity-cli/settings.json`)**: built by merging
+  `agy-settings.json` (which only denies `command(killall)` and
+  `command(pkill)`) with an optional untracked
+  `~/.gemini/antigravity-cli/settings.local.json` (for `colorScheme`,
+  `trustedWorkspaces`, `agentMode`, and machine-specific allow rules). Edits made via
+  `/config`, `/settings`, or `/permissions` are saved alongside as
+  `.replaced-<timestamp>` on the next build, so keep permanent local settings in
+  `settings.local.json`.
+- **Generated plugin (`~/.gemini/config/plugins/dotfiles/`)**: validated with
+  `agy plugin validate --strict` before replacing the installed plugin.
+  - **Rules (`rules/*.md`)**: `CLAUDE.md`, each `~/.claude/rules/*.md`, and
+    `CLAUDE.local.md` are emitted as separate `trigger: always_on` rule files
+    rather than one combined `AGENTS.md`, because Antigravity caps each rule
+    file at 24,000 bytes (including `@` includes). `link.sh` strips the
+    trailing `@~/.claude/CLAUDE.local.md` include from `00-claude.md` (since
+    `99-local.md` loads it separately) and fails loudly if any generated rule
+    exceeds 24,000 bytes.
+  - **Subagents (`agents/*.md`)**: generated from `claude/agents/*.md` with
+    `model: inherit`, `subagent: true`, and an explicit `tools` list
+    (`read_file`, `write_file`, `edit_file`, `run_command`).
+  - **Hooks (`hooks.json`)**: built from `agy-hooks.json` plus optional
+    `~/.gemini/config/agy-hooks.local.json`. All events (`PreToolUse` on
+    `run_command` and `write_file|edit_file`, `PostToolUse` on
+    `write_file|edit_file`, `PreInvocation`, `Stop`, and `SessionStart`) route through the single
+    thin adapter [`agy-hook.sh`](hooks/agy-hook.sh), which switches into the
+    session `cwd`, translates Antigravity's camelCase payload (`toolCall`,
+    `continuationActive`) to the shared `~/.claude/hooks/*.sh` scripts, and
+    turns exit `2` into Antigravity's JSON `deny` (`PreToolUse`) or `continue`
+    (`Stop`). Warnings and validator output are queued and handed to the model
+    by `PreInvocation`, because a tool hook can only block a call or replace its
+    result. An unblocked call still goes through agy's normal permission checks.
+
+Never commit generated Antigravity output (`~/.gemini/config/plugins/dotfiles/`
+or `~/.gemini/antigravity-cli/settings.json`): they contain `CLAUDE.local.md`,
+machine rules, and local workspace paths.
 
 ## settings.json is built, not linked
 
@@ -159,6 +202,7 @@ only makes sure what gets deployed is what is on origin.
 Run `bash ~/.claude/hooks/test-guards.sh` to confirm it fires.
 Run `bash ~/.claude/hooks/test-file-input.sh` for Claude file input and Codex
 patch coverage, including multi-file validation and SOPS moves/deletions.
+Run `bash ~/.claude/hooks/test-agy-hook.sh` for the Antigravity adapter.
 
 ### Per-repo specifics
 
