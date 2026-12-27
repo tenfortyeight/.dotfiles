@@ -12,7 +12,7 @@ file retired from this repo, so a deleted hook or agent doesn't linger.
 | `CLAUDE.md` | Global instructions: TDD cycle, code principles, error handling, security basics, quality gates, git workflow, "verify don't recall", how a piece of work runs, working hands-off, the lead as coordinator, sharing repos and environments with other sessions, definition of done |
 | `settings.json` | Hook wiring, generic permission allow rules, a deny on `pkill` and `killall` (they match by name or command-line substring, and one stray `pkill -f cat` once quit every app in the session; stop a process with `kill <pid>` after finding it), theme, effort level, subagent effort (`CLAUDE_CODE_SUBAGENT_EFFORT=medium` in `env`; Claude-only, Codex and opencode ignore it), transcript retention. All paths `$HOME`-relative. Merged with the machine-local overlay, see below |
 | `hooks/` | Eight enforcement hooks, `git-tidy.sh`, `agy-hook.sh` (Antigravity payload adapter), and guard tests |
-| `skills/` | `go` (pre-PR chain), `scope` (kickoff interview), `verify`, `checkpoint`, `review-squad`, `pr-review`, `issue`, `create-issue`, `workflow-trace`, `release-notes` (cheerful notes on what shipped), `wwad` (web design that looks decided, not generated), `demo-video` (a narrated screencast of the real app). Skills rather than `commands/`: Claude Code treats the two alike, and a skill also loads in Codex and opencode |
+| `skills/` | `go` (pre-PR chain), `scope` (kickoff interview), `verify`, `checkpoint`, `review-squad`, `pr-review`, `issue`, `create-issue`, `workflow-trace`, `release-notes` (cheerful notes on what shipped), `wwad` (web design that looks decided, not generated), `demo-video` (a narrated screencast of the real app), `delegate` (builds, checks and reviews by Codex or Antigravity, then a "yes, and" reconciliation). Skills rather than `commands/`: Claude Code treats the two alike, and a skill also loads in Codex and opencode |
 | `agents/` | Two stack-generic Node.js agents: error handling and persistence. Written to load in both Claude Code and OpenCode: `mode: subagent` is read only by OpenCode, and OpenCode ignores the Claude-style `model: sonnet` alias, so keep both lines |
 
 ## Other agent tools
@@ -193,8 +193,8 @@ configured and enforces nothing. Every hook here reads stdin with `jq`.
 | `stale-base-guard` | PreToolUse | Warns when committing onto a base that is behind origin, at most once per branch per hour |
 | `terraform-push-reminder` | PreToolUse | Warns that CI is linux/amd64 before pushing `.tf` changes |
 | `post-edit-validate` | PostToolUse | terraform fmt / yamllint / shellcheck / kustomize / JSON validity |
-| `verifier-gate` | Stop | Blocks ending a turn on substantive unverified source changes |
-| `git-tidy` | SessionStart | Not a guard: removes merged, clean, idle worktrees, merged branches (your own on the remote) and checkpoints older than 14 days; started in a folder of repos, does this for each repo one level down |
+| `verifier-gate` | Stop | Blocks ending a turn on substantive unverified source changes. Stands down in runs started by `delegate`, where the sender verifies |
+| `git-tidy` | SessionStart | Not a guard, and off in runs started by `delegate`: removes merged, clean, idle worktrees, merged branches (your own on the remote) and checkpoints older than 14 days; started in a folder of repos, does this for each repo one level down |
 
 Whether to deploy at all is left to auto mode and the instructions; the guard
 only makes sure what gets deployed is what is on origin.
@@ -203,6 +203,8 @@ Run `bash ~/.claude/hooks/test-guards.sh` to confirm it fires.
 Run `bash ~/.claude/hooks/test-file-input.sh` for Claude file input and Codex
 patch coverage, including multi-file validation and SOPS moves/deletions.
 Run `bash ~/.claude/hooks/test-agy-hook.sh` for the Antigravity adapter.
+Run `bash ~/.claude/skills/delegate/test-delegate.sh` for the delegate script; it uses fake CLIs and
+calls no model.
 
 ### Per-repo specifics
 
