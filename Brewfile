@@ -55,7 +55,10 @@ brew "yamllint"
 brew "nvm"
 brew "node"
 brew "go"
-brew "bun"                          # .zshrc puts ~/.bun/bin on PATH and loads its completions
+# Bun's own tap: homebrew-core lagged a month behind (1.4.5 when 1.5.0 was out),
+# and repos here need 1.5.0. Its `bun` formula follows Bun's latest release.
+tap "oven-sh/bun"
+brew "oven-sh/bun/bun"              # .zshrc puts ~/.bun/bin on PATH and loads its completions
 
 # Python was previously present only because gcloud-cli depends on it, which
 # meant `brew uninstall gcloud-cli` would have taken the interpreter with it.
