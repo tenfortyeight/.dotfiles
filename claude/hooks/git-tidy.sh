@@ -17,6 +17,8 @@
 # One line, and only if it removed something or a repo could not be tidied;
 # never fails the session.
 set -Eeuo pipefail   # -E: the ERR trap reaches functions and subshells too
+# A run started by the delegate skill was sent to do one job, not to delete branches.
+[ -n "${DELEGATED_RUN:-}" ] && exit 0
 trap 'echo "git-tidy: stopped early at line $LINENO"; exit 0' ERR
 
 IDLE_MINUTES=60

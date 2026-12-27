@@ -12,6 +12,8 @@
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
+# A run started by the delegate skill ends with a report; whoever sent it verifies.
+[ -n "${DELEGATED_RUN:-}" ] && exit 0
 
 payload="$(cat 2>/dev/null || true)"
 [ "$(printf '%s' "$payload" | jq -r '.stop_hook_active // false' 2>/dev/null)" = "true" ] && exit 0
