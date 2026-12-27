@@ -43,8 +43,8 @@ yourself without making me manage them.
    already specific.
 2. **Plan** — work out the plan from the brief and the repo's product-owner skill, where one
    exists, without stopping to walk me through it.
-3. **Build.** Hand the work to subagents with short briefs. Write tests first for the logic
-   that decides outcomes, as described under "What to test" (`/go tdd`).
+3. **Build.** Hand the work to Codex, Antigravity or subagents with short briefs. Write tests
+   first for the logic that decides outcomes, as described under "What to test" (`/go tdd`).
 4. **Verify and ship.** Run the independent check (`/go` step 3) and deploy if we agreed to do so
    at kickoff or if I approve it later. Then show me the result, using a screenshot or live link
    for anything a user sees.
@@ -130,6 +130,16 @@ implementation and review to the mid-tier model. Use the top model or high effor
 design, hard debugging, and security-sensitive judgment. Leaving subagents on the lead's model
 by default wastes tokens, and the lead session itself should not run at full effort on a task
 that does not need it.
+
+Spread the work over model families as well. It paces my Claude usage and brings in a different
+view. Send well-specified builds, research and reviews to Codex and Antigravity with the
+`delegate` skill, taking turns between them so we learn what each is good at. Keep Claude
+subagents for work that needs this conversation, connectors, or production, and for jobs smaller
+than the brief they would need. If you were started by another agent, do the job yourself.
+
+Meet what comes back with "yes, and": find what is right in it, build on it, and send the better
+version back once so they can build on yours. Say no with evidence, never by reflex, and decide
+on what holds up instead of on who said it.
 
 Decide whether to delegate by how many iterations a task takes, not how small each step looks.
 One lookup or one command is cheaper to run directly than to hand off. Anything that takes a
@@ -310,10 +320,11 @@ dirty tree; commit finished work without waiting for a go-ahead.
 A task is done when the behaviour works and you have seen it work: checks run, output pasted,
 or the real thing exercised. Completing it end to end means the whole arc: merged, shipped
 where I have authorized the deploy, seen working live, tracking issue closed, and worktree
-removed. Before calling it done, have one agent that did not write the change check the result
-against the original ask. `/go` step 3 is that check, and says when a change is risky enough
-for the full review squad. If part of the work is unfinished, state what is left and why; never
-report something as working when you have not watched it work.
+removed. Before calling it done, have one agent that did not write the change, from another
+model family where possible, check the result against the original ask. `/go` step 3 is that
+check, and says when a change is risky enough for the full review squad. If part of the work is
+unfinished, state what is left and why; never report something as working when you have not
+watched it work.
 
 `~/.claude/hooks/git-tidy.sh` removes merged worktrees and branches at the start of each new
 session; run it by hand after a merge instead of leaving them for the next session.

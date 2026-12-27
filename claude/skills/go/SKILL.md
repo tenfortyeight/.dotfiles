@@ -70,10 +70,21 @@ Invoke the `verify` skill once, after simplify, so it covers what simplify chang
 
 This is the rule for review; CLAUDE.md "Done" points here. Review asks "is this good code?". This asks "is this claim actually true?" — the failure mode that has cost the most rework.
 
-**Always:** spawn **one fresh general-purpose agent** that did not write the change. Give it ONLY the user's original ask and the raw diff. **Never** pass it your summary, your reasoning, or your conclusion — a checker that reads your reasoning re-derives your mistakes. Instruct it to:
+**Always:** get **one check from a model family that did not write the change**, with the `delegate` skill:
+
+| Who wrote it | Outside check | Who runs the tests |
+|---|---|---|
+| Claude or `agy` | `codex check` | Codex |
+| Codex, or Codex is out of quota | `agy review`, unless `agy` wrote it | you, because `agy` cannot |
+| neither is free to check | a fresh general-purpose Claude agent | that agent |
+
+Whoever checks, prove anything that needs a browser, connectors or a live environment from Claude.
+A PASS is the reviewer's verdict plus the output of those runs.
+
+Point it ONLY at the user's original ask and the raw diff. **Never** pass it your summary, your reasoning, or your conclusion — a checker that reads your reasoning re-derives your mistakes. Instruct it to:
 
 - Confirm **every** part of the ask is met, not most of it.
-- Prove it **empirically** — run the tests, the build, the real thing; query the live source for any metric, field, endpoint, model or price — not by reading code.
+- Prove it **empirically**, as far as its sandbox allows, and list what it could not run — run the tests, the build, the real thing; query the live source for any metric, field, endpoint, model or price — not by reading code.
 - Trace it from the entry point that actually runs — the route, handler, job or page a user or
   the system hits — to the effect the ask promised. Passing tests on code nothing calls is a FAIL.
 - List anything in the diff the ask didn't include. The lead keeps it only with a reason in the report.
@@ -86,7 +97,11 @@ This is the rule for review; CLAUDE.md "Done" points here. Review asks "is this 
 - Make the check adversarial: tell the agent to assume the change is subtly wrong, to confirm datasource/query-language compatibility (a Prometheus query against a Loki datasource has shipped before), and to grep for leftover legacy paths and dead flags.
 - Run the review squad alongside it — architecture, security, QA, devil's advocate — **in parallel** via the Agent tool with `subagent_type: general-purpose` (Plan agents go idle without responding). Fix blockers and re-review; fix in-scope warnings and list the rest with a reason; report suggestions without blocking.
 
-**Gate:** On FAIL, fix and re-check — do not argue with it from memory. Do not tell the user the work is done until it returns PASS. Then record the receipt, which also satisfies the `verifier-gate` Stop hook:
+Reconcile what comes back as the `delegate` skill describes: build on what holds up, and answer
+what does not with evidence.
+
+**Gate:** On FAIL, fix and re-check — do not argue with it from memory. A must-fix finding is
+settled by a fix or by evidence that it is wrong, never by your opinion of it. Do not tell the user the work is done until it returns PASS. Then record the receipt, which also satisfies the `verifier-gate` Stop hook:
 `mkdir -p "$(git rev-parse --git-dir)/claude-gates" && echo "<one-line evidence>" > "$(git rev-parse --git-dir)/claude-gates/verify-$(git rev-parse HEAD)"`
 
 ### 4. Commit
