@@ -28,16 +28,20 @@ report name each time. `--help` lists the options and exit codes.
 | Mode | For | Notes |
 |---|---|---|
 | `review` | plans, docs, designs, diffs | Read only |
-| `check` | proving a change works | Codex only. Runs the tests in a throwaway copy |
+| `check` | proving a change works | Runs the tests in a throwaway copy |
 | `do` | building, fixing, writing | Edits the folder; use a worktree when anyone else is working there |
 
-- **Who:** `next` takes turns, which is the default. Name one when it matters: Codex when the job
-  must run tests (`agy`'s shell is read-only), both when a decision deserves two views, and never
-  the tool that built something to review it.
+- **Who:** `next` takes turns, which is the default. Name one when it matters: both
+  when a decision deserves two views, Codex when tests call a server on
+  localhost (blocked for `agy`) or the job needs the network (`--network`), and never
+  the tool that built something to check it.
 - **Effort:** `medium` is the default. Use `--effort high` for security, money, data or hard bugs.
 - **Exit 75** means out of quota: give the same brief to the other tool, or to a fresh Claude agent
   when the other tool built the thing under review. After a failed `do`, look
   at `git status` first, because half the work may be there.
+
+- **When `agy` behaves oddly,** read [agy.md](agy.md) first: it lists its quirks, each seen in a
+  live run. Add what you learn there.
 
 ## Brief
 
@@ -52,9 +56,8 @@ They know nothing of this conversation, so the brief holds everything:
 
 ## After a build
 
-The report is a claim. Read the whole diff, run the checks yourself (always after `agy`, which could
-not), and test what a user sees. When Codex built it, `agy review` is the outside view and your own
-test run is the proof. Fix small things; send larger gaps back with a new brief.
+The report is a claim. Read the whole diff, run the checks yourself, including any it lists under
+"Could not run", and test what a user sees. Fix small things; send larger gaps back with a new brief.
 
 ## Reconcile: "yes, and"
 

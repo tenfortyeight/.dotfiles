@@ -72,14 +72,15 @@ This is the rule for review; CLAUDE.md "Done" points here. Review asks "is this 
 
 **Always:** get **one check from a model family that did not write the change**, with the `delegate` skill:
 
-| Who wrote it | Outside check | Who runs the tests |
-|---|---|---|
-| Claude or `agy` | `codex check` | Codex |
-| Codex, or Codex is out of quota | `agy review`, unless `agy` wrote it | you, because `agy` cannot |
-| neither is free to check | a fresh general-purpose Claude agent | that agent |
+| Who wrote it | Who checks |
+|---|---|
+| Claude | `next check`: Codex or `agy`, in turn. Codex if the tests use localhost |
+| Codex | `agy check`, and you run any tests that use localhost |
+| `agy` | `codex check` |
+| the one that may check is out of quota | a fresh general-purpose Claude agent |
 
 Whoever checks, prove anything that needs a browser, connectors or a live environment from Claude.
-A PASS is the reviewer's verdict plus the output of those runs.
+A PASS is the reviewer's verdict plus the output of those runs, and yours for anything it could not run.
 
 Point it ONLY at the user's original ask and the raw diff. **Never** pass it your summary, your reasoning, or your conclusion — a checker that reads your reasoning re-derives your mistakes. Instruct it to:
 

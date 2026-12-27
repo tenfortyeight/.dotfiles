@@ -5,7 +5,7 @@ set -euo pipefail
 DELEGATE="$(cd "$(dirname "$0")" && pwd)/delegate.sh"
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
-export HOME="$TMP/home" PATH="$TMP/bin:$PATH" CALLS="$TMP/calls" FAKE=ok
+export HOME="$TMP/home" PATH="$TMP/bin:$PATH" CALLS="$TMP/calls" FAKE=ok DELEGATE_RETRY_WAITS="0 0 0"
 LEDGER="$HOME/.claude/delegate/ledger.tsv"
 mkdir -p "$TMP/bin" "$TMP/repo/.claude/worktrees/other" "$HOME/.gemini/antigravity-cli"
 echo 'code' > "$TMP/repo/file.txt"
@@ -36,6 +36,12 @@ while [ $# -gt 0 ]; do case "$1" in --settings) echo "$2" > "$CALLS.settings" ;;
 case "$FAKE" in
   ok) echo '{"status":"SUCCESS","response":"agy report"}' ;;
   denied) echo '{"status":"SUCCESS","response":"","conversation_id":"c1","denied_actions":[{"action":"unsandboxed"}]}' ;;
+  offline)
+    echo x >> "$CALLS.tries"
+    if [ "$(wc -l < "$CALLS.tries")" -lt 3 ]; then
+      echo '{"status":"ERROR","num_turns":0,"error":"There was a network issue connecting to the server"}'; exit 1
+    fi
+    echo '{"status":"SUCCESS","response":"agy report"}' ;;
   quota) echo 'quota reached. Resets in 163h' >&2; exit 1 ;;
 esac
 F
@@ -52,12 +58,11 @@ is() { [ "$2" = "$3" ] || { echo "FAIL: $1: got '$2', wanted '$3'" >&2; exit 1; 
 called() { grep -qxF -- "$2" "$CALLS" || { echo "FAIL: $1: no '$2' in: $(cat "$CALLS")" >&2; exit 1; }; }
 last_tool() { awk -F'\t' '$2=="start"{t=$3} END{print t}' "$LEDGER"; }
 
-# taking turns: codex first, then whoever did not go last; check is always codex
+# taking turns: codex first, then whoever did not go last
 run 0 next review; is 'first turn' "$(last_tool)" codex
 run 0 next review; is 'second turn' "$(last_tool)" agy
 run 0 next 'do';     is 'third turn' "$(last_tool)" codex
-run 0 next check;  is 'check needs a writable shell' "$(last_tool)" codex
-run 64 agy check
+run 0 next check;  is 'checks take turns too' "$(last_tool)" agy
 
 # the allowance is what is left, not what is used
 mkdir -p "$HOME/.codex/sessions"
@@ -92,11 +97,17 @@ run 0 agy 'do'
 is 'do edits this repo only' "$(jq -c .permissions "$CALLS.settings")" "{\"allow\":[\"command(ls)\",\"write_file($TMP/repo)\"],\"deny\":[\"command(killall)\",\"mcp(*)\"]}"
 
 called 'agy shell is sandboxed' --sandbox
+called 'effort is part of the model name' gemini-4-neon-medium
+run 0 agy check
+is 'check edits its copy only' "$(jq -c .permissions "$CALLS.settings" | sed -E 's|write_file\([^)]*/copy\)|write_file(COPY)|')" '{"allow":["command(ls)","write_file(COPY)"],"deny":["command(killall)","mcp(*)"]}'
+run 0 agy review --model some-model-high
+called 'a named model is used as given' some-model-high
 
 # how a run ended
 FAKE=denied run 0 agy review; is 'resumed after a denial' "$(cat "$report")" 'agy report'
 FAKE=quota  run 75 codex review
 FAKE=quota  run 75 agy review
+rm -f "$CALLS.tries"; FAKE=offline run 0 agy review; is 'connection retried' "$(cat "$report")" 'agy report'
 FAKE=empty  run 1 codex review
 FAKE=slow   run 124 codex review --timeout 1s
 FAKE=no-list run 1 codex review # connectors it cannot list are connectors it cannot turn off

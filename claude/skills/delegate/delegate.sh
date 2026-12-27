@@ -6,12 +6,11 @@
 #
 #   next     whichever of the two did not go last
 #   review   read only
-#   check    may run and write, in a throwaway copy of <workdir> (codex only:
-#            agy's shell cannot write, so it cannot run most test suites)
+#   check    may run and write, in a throwaway copy of <workdir>
 #   do       edits <workdir>; never commits or pushes
 #
 # Options: --effort <level>    default medium
-#          --model <id>        codex: its own config; agy: gemini-4-neon
+#          --model <id>        codex: its own config; agy: gemini-4-neon-<effort>
 #          --timeout <time>    default 45m; agy may add 5m to write up after a denial
 #          --network           codex do/check only; off by default
 #
@@ -57,7 +56,7 @@ EOF
 EOF
   [ "$1" = agy ] && cat <<EOF
 - Start every shell command with: cd $3 &&
-- The shell is read-only and has no network. Edit files with the file tool.
+- The shell has no network$([ "$2" = review ] && echo " and is read-only").
 - Never ask for a sandbox bypass: it is denied and ends the run.
 EOF
   printf '\n# Brief\n\n'
@@ -78,20 +77,21 @@ run_codex() { # <mode> <dir> <prompt> <report>
 }
 
 # This machine's settings, minus what it allows for edits and connectors, plus
-# the least the mode needs.
+# the least the mode needs. The sandbox takes its writable folders from these same
+# rules, so name the folder: write_file(*) leaves the shell unable to write there.
 agy_settings() { # <mode> <dir>
   local base="$HOME/.gemini/antigravity-cli/settings.json"
   [ -f "$base" ] || base=/dev/null
   jq -nc --arg mode "$1" --arg dir "$2" '(input? // {}) | del(.agentMode)
     | .permissions.allow = [.permissions.allow[]? | select(test("^(write_file|edit_file|mcp)(\\(|$)") | not)]
     | .permissions.deny += ["mcp(*)"]
-    | if $mode == "do" then .permissions.allow += ["write_file(\($dir))"]
-      else .permissions.deny += ["write_file(*)"] end' "$base"
+    | if $mode == "review" then .permissions.deny += ["write_file(*)"]
+      else .permissions.allow += ["write_file(\($dir))"] end' "$base"
 }
 
 run_agy() { # <mode> <dir> <prompt> <report>
-  local args conversation git_dir
-  args=(--sandbox --model "${model:-gemini-4-neon}" --effort "$effort" --output-format json --settings "$(agy_settings "$1" "$2")")
+  local args conversation git_dir wait rc
+  args=(--sandbox --model "${model:-gemini-4-neon-$effort}" --output-format json --settings "$(agy_settings "$1" "$2")")
   # A worktree keeps its git data elsewhere, and agy cannot read what it was not given.
   git_dir="$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && args+=(--add-dir "$git_dir")
 
@@ -100,7 +100,12 @@ run_agy() { # <mode> <dir> <prompt> <report>
     jq -r '.response // empty' "$3.json" > "$3"
   }
   : > "$4.log"
-  ask_agy "$(cat "$3")" "$2" "$4" || return $?
+  for wait in ${DELEGATE_RETRY_WAITS:-5 15 0}; do
+    rc=0; ask_agy "$(cat "$3")" "$2" "$4" || rc=$?
+    never_connected "$4.json" || break
+    sleep "$wait"
+  done
+  [ "$rc" -eq 0 ] || return "$rc"
   # A denied action ends the turn with an empty answer. Resume once to save the work.
   conversation="$(jq -r 'select((.denied_actions // []) != []) | .conversation_id // empty' "$4.json")"
   if ! has_text "$4" && [ -n "$conversation" ]; then
@@ -108,6 +113,13 @@ run_agy() { # <mode> <dir> <prompt> <report>
     ask_agy 'That action was denied and cannot be approved here. Carry on without it and end with your full report, listing what you could not run.' \
       "$2" "$4" --conversation "$conversation" || return $?
   fi
+}
+
+# No turn was taken, so nothing was done and asking again is safe. Offline, agy also
+# calls a valid model unknown, because it could not fetch its model list.
+never_connected() { # <agy json>
+  jq -e '.status == "ERROR" and .num_turns == 0 and
+    ((.error // "") + (.response // "") | test("network issue|not recognized as a known model"))' "$1" > /dev/null 2>&1
 }
 
 has_text() { grep -q '[^[:space:]]' "$1" 2>/dev/null; }
@@ -148,9 +160,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$mode" in review|check|do) ;; *) bad_call "unknown mode $mode" ;; esac
-[ "$tool" = next ] && { if [ "$mode" = check ]; then tool=codex; else tool="$(whose_turn)"; fi; }
+[ "$tool" = next ] && tool="$(whose_turn)"
 case "$tool" in codex|agy) ;; *) bad_call "unknown tool $tool" ;; esac
-[ "$tool/$mode" != agy/check ] || bad_call "agy's shell cannot write, so it cannot run checks: use codex, or agy review"
 [ -d "$workdir" ] || bad_call "no such folder: $workdir"
 [ -s "$brief" ] || bad_call "empty or missing brief: $brief"
 for needed in "$tool" jq timeout; do command -v "$needed" >/dev/null || bad_call "$needed is not installed"; done
